@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """LuxWeb social graphic renderer.
 
-Every graphic is 1080x1080. The layout sets the arrangement and the palette sets
-the colors, so a feed of posts doesn't repeat one look.
+Every graphic is 1080x1080, or 1080x1350 with --size portrait (Instagram's grid
+crops square posts; 4:5 is the tallest feed image the Instagram API takes). The
+layout sets the arrangement and the palette sets the colors, so a feed of posts
+doesn't repeat one look.
 
 Layouts
   classic     gradient headline, sublines, tag                   tips, offers, roasts
@@ -49,6 +51,10 @@ DEFAULT_OUT = os.path.join(REPO, "public", "socials")
 
 W = H = 1080
 M = 84
+PORTRAIT = 1350
+# These layouts use the full height of a portrait graphic. The rest keep their
+# square arrangement, centered on a taller background.
+FULL_HEIGHT = {"center", "phone", "screenshot", "photo"}
 
 WHITE = (255, 255, 255)
 INK = (17, 17, 17)
@@ -396,6 +402,27 @@ LAYOUTS = {
 }
 
 
+def draw_graphic(a, palette):
+    global H
+    if a.size == "square":
+        img = background(palette, a.out)
+        LAYOUTS[a.layout](a, palette, img)
+        return img
+    H = PORTRAIT
+    img = background(palette, a.out)
+    if a.layout in FULL_HEIGHT:
+        LAYOUTS[a.layout](a, palette, img)
+        return img
+    # Draw the square layout on the middle of the tall background, so the
+    # background runs on unbroken above and below it.
+    top = (PORTRAIT - W) // 2
+    H = W
+    square = img.crop((0, top, W, top + W))
+    LAYOUTS[a.layout](a, palette, square)
+    img.paste(square, (0, top))
+    return img
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--layout", choices=LAYOUTS)
@@ -408,6 +435,8 @@ def main():
     p.add_argument("--items", help='two to four items split by "|" (checklist layout)')
     p.add_argument("--by", help="who said it (quote layout)")
     p.add_argument("--image", help="a screenshot or photo (phone, screenshot, photo layouts)")
+    p.add_argument("--size", choices=["square", "portrait"], default="square",
+                   help="square is 1080x1080, portrait is 1080x1350")
     p.add_argument("--domain", default="luxwebstudio.dev")
     p.add_argument("--out", required=True, help="file name, e.g. demo-barber.png")
     p.add_argument("--outdir", default=DEFAULT_OUT)
@@ -417,8 +446,7 @@ def main():
     a.subs = a.sub.split("|") if a.sub else []
 
     palette = PALETTES[a.palette]
-    img = background(palette, a.out)
-    LAYOUTS[a.layout](a, palette, img)
+    img = draw_graphic(a, palette)
     os.makedirs(a.outdir, exist_ok=True)
     path = os.path.join(a.outdir, a.out)
     img.save(path, "PNG", optimize=True)
